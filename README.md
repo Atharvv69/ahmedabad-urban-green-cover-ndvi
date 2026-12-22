@@ -1,49 +1,82 @@
-# Ahmedabad Urban Green Cover Assessment (2019 vs. 2025)
+# Transmission Corridor Vegetation and Encroachment Monitoring
 
-This notebook compares post-monsoon vegetation cover and NDVI change across a 15 km circular urban core buffer centered on Ahmedabad (`23.0225°N, 72.5714°E`) between 2019 and 2025 using Google Earth Engine and Sentinel-2 imagery. Using a fixed urban buffer instead of the full district polygon keeps rural farmland cycles out of the city-scale numbers. All maps are saved as static `matplotlib` outputs inside the notebook so they render directly on GitHub.
+This notebook screens a 42.13 km, 400 kV double-circuit overhead transmission line in Andhra Pradesh, India (`OpenStreetMap way/1333151574`) for multi-year vegetation growth, tall canopy presence, and possible new built-up encroachment inside the standard Right-of-Way (RoW) buffer. It replaces the earlier Ahmedabad urban green-cover notebook in this repository (still available in Git history at commit `7ae96d6`).
 
-No external `.py` scripts, web apps, or dashboards are included; everything lives inside `ahmedabad_urban_green_cover_ndvi.ipynb`.
+**Scope note:** NDVI does not measure conductor height, wire sag, or physical electrical clearance. It only screens spectral greenness changes inside the buffered corridor centerline. Flagged segments are priorities for high-resolution imagery or field inspection, not confirmed violations.
 
-## Data & Method
+![Ranked Transmission Corridor Screening Risk Map](assets/summary_map.png)
 
-- Imagery: `COPERNICUS/S2_SR_HARMONIZED` (Sentinel-2 Level-2A surface reflectance, optical bands `B2`, `B3`, `B4`, `B8` scaled by `0.0001`).
-- Time windows: `2019-10-15` to `2019-12-31` (26 scenes after filtering) and `2025-10-15` to `2025-12-31` (30 scenes after filtering).
-- Scene filter: `CLOUDY_PIXEL_PERCENTAGE < 20` across MGRS tiles `42QZL` and `43QBF`.
-- Pixel masking: Scene Classification Layer (`SCL`) values `0` (NoData), `1` (saturated/defective), `3` (cloud shadow), `8` (medium cloud), `9` (high cloud), and `10` (cirrus) removed before building `median()` composites.
-- Index & thresholds: `NDVI = (B8 - B4) / (B8 + B4)`, grouped into four heuristic dry-season classes (`< 0.15`, `0.15–0.30`, `0.30–0.50`, `>= 0.50`) and differenced as `dNDVI = NDVI_2025 - NDVI_2019`.
-- Area calculation: Geodesic pixel area (`ee.Image.pixelArea()`) computed at `scale=10` m (`tileScale=4`).
-- Context boundary: `FAO/GAUL/2025/level2` filtered to Gujarat (`GAUL2_NAME == 'Ahmadabad'`, `7,261.09 km²`).
+## Corridor & Segmentation
 
-## Key Findings
+- Line: `OSM way/1333151574`, `power=line`, `400 kV`, `circuits=2`, `cables=6` (`name`, `ref`, and `operator` are not tagged in OSM).
+- Coordinates: `(16.94930°N, 81.21152°E)` to `(17.15119°N, 81.52179°E)`, verified fully inside `Andhra Pradesh` (`FAO/GAUL/2025/level1`).
+- Length: `42.133 km` (`42,133.5 m` in `EPSG:32644`, WGS 84 / UTM Zone 44N).
+- RoW buffer: `52.0 m` total (`26.0 m` per side), following IS 5613 / CEA India guidance for 400 kV vertical / double-circuit lines.
+- Segmentation: `169` flat-capped sequential segments (`168` at `250.0 m`, trailing `SEG_169` at `133.5 m`), total RoW area `2.191 km²`.
 
-Rasterized study area at 10 m is **696.72 km²** (`698.41 km²` geodesic buffer polygon), with 100.0% valid pixel coverage in both composites. Mean NDVI moved from `0.3218` in 2019 to `0.3293` in 2025 (mean `dNDVI`: **`+0.0075`**, std `0.1457`). Across the buffer, `447.87 km²` (`64.28%`) remained within `±0.10`, `136.16 km²` (`19.54%`) increased by more than `+0.10`, and `112.69 km²` (`16.17%`) decreased by more than `-0.10`.
+## Datasets
 
-| Class | NDVI Range | 2019 (km²) | 2019 (%) | 2025 (km²) | 2025 (%) | Change (km²) | Change (pp) |
-| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0: Water / Built-up / Bare | `< 0.15` | 173.48 | 24.90 | 176.83 | 25.38 | +3.35 | +0.48 |
-| 1: Sparse / Low Vegetation | `0.15 to < 0.30` | 162.82 | 23.37 | 166.29 | 23.87 | +3.47 | +0.50 |
-| 2: Moderate Vegetation | `0.30 to < 0.50` | 208.64 | 29.95 | 187.96 | 26.98 | -20.68 | -2.97 |
-| 3: Dense Vegetation | `>= 0.50` | 151.77 | 21.78 | 165.63 | 23.77 | +13.86 | +1.99 |
+| Dataset | Source / Asset ID | Window | Resolution | Role |
+| :--- | :--- | :--- | :--- | :--- |
+| Transmission line | OpenStreetMap `way/1333151574` (Overpass mirrors + OSM v0.6 fallback) | Live query | Vector centerline | Corridor geometry, voltage, circuit tags |
+| State boundary | `FAO/GAUL/2025/level1` | 2025 release | Vector polygon | State map & containment check |
+| Surface reflectance | `COPERNICUS/S2_SR_HARMONIZED` | `2021-10-15..2021-12-31` (17 scenes) & `2025-10-15..2025-12-31` (30 scenes) | 10 m (`SCL` 20 m) | `SCL` masking, true-color check, `NDVI`, `dNDVI` |
+| Built-up probability | `GOOGLE/DYNAMICWORLD/V1` (`built`) | Same 2021 (16 scenes) & 2025 (35 scenes) windows | 10 m | Possible new construction (`dBuilt`) |
+| Canopy height | `users/nlang/ETH_GlobalCanopyHeight_2020_10m_v1` | Static 2020 snapshot | 10 m | Separating likely trees (`>= 5 m`, FAO rule) from low crops/shrubs |
 
-The slightly positive mean `dNDVI` masks a split out of the middle tier: Moderate Vegetation (`-20.68 km²`) polarized in both directions, with `56.41 km²` shifting upward into Dense Vegetation while `39.55 km²` dropped to Sparse Vegetation and `13.18 km²` moved into Water / Built-up / Bare. Taken together, Moderate plus Dense cover (`NDVI >= 0.30`) edged down from `360.42 km²` (`51.73%`) to `353.59 km²` (`50.75%`), a net change of `-6.82 km²` (`-0.98` percentage points).
+All thresholds, weights, seasonal dates, RoW widths, and random seeds sit in a single `CONFIG` cell in Section 2 of `transmission_corridor_monitoring.ipynb`, each annotated with a citation or marked as an assumption.
 
-## Limitations
+## Executed Outputs (169 Segments, `scale=10 m`)
 
-- Rainfall timing and post-monsoon soil moisture differ between 2019 and 2025 even within the same calendar window, which affects grass and shrub greenness without permanent tree loss or planting.
-- Thin haze, urban shadows, bright rooftops, and misclassified edges can escape Sentinel-2's 20 m `SCL` mask or be masked unevenly.
-- At 10 m pixel size, dense neighborhoods blend rooftops, asphalt, shadows, and street trees into mixed pixels, diluting narrow canopies.
-- NDVI measures chlorophyll vigor and surface greenness rather than tree species, canopy height, or woody biomass, so an NDVI increase cannot automatically be read as new tree planting.
+Zero missing values occurred across all 169 segments.
+
+| Risk Tier | Score Cutoff | Segments | Share (%) | Total Length (km) |
+| :--- | :---: | ---: | ---: | ---: |
+| High | `>= 0.55` | 27 | 16.0 | 6.63 |
+| Moderate | `0.30 to < 0.55` | 86 | 50.9 | 21.50 |
+| Low | `< 0.30` | 56 | 33.1 | 14.00 |
+
+Individual flag counts across the 169 segments:
+- Vegetation growth (`>= 20%` pixels with `dNDVI > 0.10` or `dNDVI_p90 >= 0.15`): `50` segments.
+- Tall canopy (`ETH 2020 >= 5 m` on `>= 25%` of pixels): `142` segments.
+- Built-up probability increase (`dBuilt_p90 >= 0.05` or `dBuilt_max >= 0.10`): `25` segments.
+
+Top 5 ranked segments:
+- `#1 SEG_029` (`score 0.7774`, km `7.00`): high vegetation growth (`47.1%` pixels `> +0.10`), `100%` tall canopy (`mean 10.6 m`), `dBuilt_p90 +0.088`.
+- `#2 SEG_115` (`score 0.7647`, km `28.50`): strong built-up signal (`dBuilt_p90 +0.215`, `max +0.316`) plus `60.6%` vegetation growth, lower canopy (`mean 2.2 m`).
+- `#3 SEG_010` (`score 0.7550`, km `2.25`): `71.6%` vegetation growth (`p90 dNDVI +0.433`), `100%` tall canopy (`mean 11.0 m`), `dBuilt_max +0.081`.
+- `#4 SEG_009` (`score 0.7132`, km `2.00`): `46.3%` vegetation growth (`p90 dNDVI +0.499`), `100%` tall canopy (`mean 11.1 m`).
+- `#5 SEG_004` (`score 0.6979`, km `0.75`): `87.8%` vegetation growth (`p90 dNDVI +0.350`), `95.2%` tall canopy (`mean 6.6 m`).
+
+## Validation Status (No Fabricated Metrics)
+
+`outputs/validation_points_to_label.csv` and `.geojson` contain **120** stratified random points inside the RoW segments (`60` from High/Moderate: `12` High, `48` Moderate; `60` from Low; `97` unique segments, `seed=42`) with real point-level `dNDVI`, `canopy_height_m`, and `built_change` sampled from Earth Engine. The `human_label` (`encroachment_or_veg` / `clear`) and `notes` columns are intentionally blank. No precision, recall, or confusion matrix is reported until human labels are added; re-running the final evaluation cell in Section 8 computes those metrics automatically once populated.
+
+## Key Limitations
+
+- NDVI tracks spectral greenness, not conductor height, wire sag, or physical clearance.
+- `ETH_GlobalCanopyHeight_2020_10m_v1` is a static 2020 snapshot and cannot capture post-2020 tree growth or felling directly.
+- At 10 m resolution, a 52 m RoW spans ~5 pixels, so edge trees, roads, and bare soil mix inside single pixels.
+- Dynamic World `built` probability increases can reflect bare soil or temporary staging rather than permanent structures.
+- OpenStreetMap lines are community-mapped rather than survey-grade tower positions, and `name`/`ref`/`operator` tags are missing on this way.
+
+## Repository Contents
+
+- `transmission_corridor_monitoring.ipynb` — single self-contained workflow notebook (executed with static figures).
+- `outputs/corridor_segments_ranked.csv` and `.geojson` — all 169 ranked segments with metrics, flags, and scores.
+- `outputs/validation_points_to_label.csv` and `.geojson` — 120 blank stratified validation points.
+- `assets/summary_map.png` and `outputs/summary_map.png` — final ranked corridor risk map.
+- `requirements.txt` — open-source Python dependencies.
 
 ## How to Run
 
-1. Install the open-source Python packages:
+1. Install dependencies:
    ```bash
-   pip install earthengine-api geemap geopandas numpy pandas matplotlib rasterio requests jupyter
+   pip install -r requirements.txt
    ```
 2. Authenticate with Google Earth Engine once:
    ```bash
    earthengine authenticate
    ```
-   (or run `ee.Authenticate()` inside a Python cell).
-3. Set your Google Cloud Project ID via the `GEE_PROJECT_ID` environment variable, or replace `'YOUR_GEE_PROJECT_ID'` in Section 5 of `ahmedabad_urban_green_cover_ndvi.ipynb`.
-4. Open the notebook in JupyterLab/VS Code/Colab and run all cells from top to bottom.
+3. Set `GEE_PROJECT_ID` in your environment (or replace `'YOUR_GEE_PROJECT_ID'` in Section 3 of the notebook).
+4. Run `transmission_corridor_monitoring.ipynb` top to bottom.
