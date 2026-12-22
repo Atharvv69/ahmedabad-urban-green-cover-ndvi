@@ -1,0 +1,10 @@
+.ipynb_checkpoints/
+__pycache__/
+*.py[cod]
+.env
+*.tif
+*.tiff
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
